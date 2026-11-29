@@ -234,7 +234,9 @@ bool SaveConfiguration(const SConfiguration& Config) {
 bool DeleteConfiguration() {
   wchar_t key_name[0x80];
   GetConfigurationKeyName(key_name, ARRAYSIZE(key_name));
-  return (RegDeleteKey(HKEY_LOCAL_MACHINE, key_name) == ERROR_SUCCESS);
+  //the key with any subkeys (the setup program's PreviousTuning, if restoring it failed):
+  //RegDeleteKey fails on a key that has subkeys
+  return RegDeleteTree(HKEY_LOCAL_MACHINE, key_name) == ERROR_SUCCESS;
 }
 
 bool LoadConfiguration(SConfiguration& out_Config) {

@@ -95,6 +95,7 @@
     <ClCompile Include="TimeProviderTests.cpp" />
     <ClCompile Include="TimestampTests.cpp" />
     <ClCompile Include="ValidationTests.cpp" />
+    <ClCompile Include="W32TimeTuningTests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PtpUtil\PtpUtil.vcxproj">

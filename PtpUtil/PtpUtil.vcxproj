@@ -84,6 +84,7 @@
     <ClInclude Include="Util.h" />
     <ClInclude Include="TimeProviders.h" />
     <ClInclude Include="Validation.h" />
+    <ClInclude Include="W32TimeTuning.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Bmca.cpp" />
@@ -96,6 +97,7 @@
     <ClCompile Include="Util.cpp" />
     <ClCompile Include="TimeProviders.cpp" />
     <ClCompile Include="Validation.cpp" />
+    <ClCompile Include="W32TimeTuning.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

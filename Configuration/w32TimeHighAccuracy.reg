@@ -1,9 +1,0 @@
-Windows Registry Editor Version 5.00
-
-[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\W32Time\Config]
-"MinPollInterval"=dword:00000006
-"MaxPollInterval"=dword:00000006
-"UpdateInterval"=dword:00000064
-"FrequencyCorrectRate"=dword:00000002
-"SpikeWatchPeriod"=dword:0000000f
-

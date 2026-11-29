@@ -2,8 +2,13 @@
 
 A PTP (IEEE 1588) time provider for the Windows Time service.
 
+## 2.0.3
+
+- The setup program can turn on the Windows Time service's high accuracy settings (the values Microsoft recommends, plus a shorter `SpikeWatchPeriod`), with a **Tune Windows Time for high accuracy** checkbox. It is checked by default on a new installation. Unchecking it, or uninstalling, puts back the earlier values, unless something else has changed them since. It isn't changed where Group Policy sets these values. See "Windows Time tuning" in README.md.
+
 
 ## 2.0.2
+
 - Manually overridden FilterLength was not being properly preserved by setup program.
 - Changed name of DisableDelayRequest key to NoDelayRequest.
 

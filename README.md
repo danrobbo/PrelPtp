@@ -1,7 +1,5 @@
 # PREL PTP time provider
 
-> **Code signing.** From version 2.0.1, `PrelPtpSetup.exe` and the `PrelPtp.dll` it installs are signed by Production Robots Engineering Ltd (see [Code signing policy](#code-signing-policy)). Windows SmartScreen may still warn about the setup program while the signature is new (choose **More info**, then **Run anyway**), and because installing a time provider is also something malware does, Microsoft Defender may stop the installation; the code signing policy says what to do.
-
 A PTP (IEEE 1588) time provider for the Windows Time service. It keeps a Windows PC's clock synchronised to a PTP grandmaster on the local network, to within a few microseconds when the network adapter supports hardware timestamps.
 
 It comes as two programs:
@@ -9,7 +7,26 @@ It comes as two programs:
 - **PrelPtp.dll**, the time provider. The Windows Time service (w32time) loads it, and it gives w32time measurements of the clock's offset from the PTP master. w32time steers the clock.
 - **PrelPtpSetup.exe**, which installs, configures and uninstalls it. It can also configure Microsoft's own PTP client (ptpprov.dll), which is part of Windows but is not well documented.
 
-Contents: [Requirements](#requirements) · [Installing](#installing) · [The setup dialog](#the-setup-dialog) · [Hardware timestamps](#hardware-timestamps) · [Checking that it works](#checking-that-it-works) · [Uninstalling](#uninstalling) · [Registry settings](#registry-settings) · [Building from source](#building-from-source) · [Code signing policy](#code-signing-policy) · [License](#license)
+
+This time provider was written in 2018, before Windows had any inbuilt support for PTP. It has been used by Production Robots' clients over the years, but was not in good enough shape for public release. We have used an AI agent to fix a few long-standing bugs and to add support for Microsoft's provider ptpprov.dll. This has created a quick and easy method for setting up PTP on Windows, whether you choose our provider or Microsoft's own. 
+
+
+> **Code signing.** From version 2.0.1, `PrelPtpSetup.exe` and the `PrelPtp.dll` it installs are signed by Production Robots Engineering Ltd (see [Code signing policy](#code-signing-policy)). Windows SmartScreen may still warn about the setup program while the signature is new (choose **More info**, then **Run anyway**), and because installing a time provider is also something malware does, Microsoft Defender may stop the installation; the code signing policy says what to do.
+
+
+**Contents**
+* [Requirements](#requirements)
+* [Installation](#installation)
+* [The setup dialog](#the-setup-dialog)
+* [Microsoft's PTP client](#microsofts-ptp-client)
+* [Tuning w32time, the Windows Time service](#windows-time-tuning)
+* [Hardware timestamps](#hardware-timestamps)
+* [Checking that it works](#checking-that-it-works)
+* [Uninstalling](#uninstalling)
+* [Registry settings](#registry-settings)
+* [Building from source](#building-from-source)
+* [Code signing policy](#code-signing-policy)
+* [License](#license)
 
 ## Requirements
 
@@ -29,7 +46,7 @@ Contents: [Requirements](#requirements) · [Installing](#installing) · [The set
 
 With software timestamps the error depends on the machine, adapter, driver and load. After a restart of the Windows Time service, the clock can take an hour or more to settle, because w32time re-learns the clock's frequency.
 
-## Installing
+## Installation
 
 1. Download `PrelPtpSetup.exe` from the [releases](../../releases).
 2. Run it. It asks for administrator rights.
@@ -42,11 +59,10 @@ OK does the following:
 - saves the configuration in the registry;
 - enables the selected time source in w32time and disables the others;
 - adds an inbound firewall rule named "PTP" for the Windows Time service, UDP ports 319 and 320;
+- turns the w32time high accuracy settings on or off, as the checkbox says (see [Windows Time tuning](#windows-time-tuning));
 - sets the Windows Time service to start automatically, and restarts it.
 
 To change the configuration later, run **PREL PTP** from the Start menu. The installed copy only configures; to update, run a newer downloaded `PrelPtpSetup.exe`. Updating over a newer version asks first.
-
-**Recommended:** set w32time up for high accuracy by importing [Configuration/w32TimeHighAccuracy.reg](Configuration/w32TimeHighAccuracy.reg) and restarting the service (`Restart-Service w32time`). It makes w32time poll the provider every 64 s and update the clock more often. The setup program doesn't change these settings.
 
 ## The setup dialog
 
@@ -71,11 +87,13 @@ PREL PTP stays installed whichever you choose, and its settings are kept, so you
 
 **Local adapter.** The adapter on the PTP network. The list shows physical Ethernet adapters with their IPv4 address and what PTP traffic is heard on each ("domain 127", "none", ...); hover over an adapter to see its masters and grandmaster, clock class, priority and steps removed. If no adapter is configured yet, the one with the best master is selected. The dialog listens for PTP while it is open, with a temporary firewall rule that is removed when it closes. For PREL PTP you must select an adapter. For MS ptpprov, the provider chooses an adapter. If MS ptpprov is active, the adapter list cannot show PTP status as the necessary ports are opened exclusively by ptpprov.
 
+**Tune Windows Time for high accuracy.** Turns on the w32time settings Microsoft recommends for high accuracy; see [Windows Time tuning](#windows-time-tuning). Checked by default on a new installation.
+
 **OK** checks the entries first. Errors (for example no adapter selected, or an invalid address) must be corrected. Warnings (for example no PTP traffic in the chosen domain on that adapter) can be accepted.
 
 **Release notes** shows the changes in this version, and **README** shows this document. Both open in the default web browser. **Uninstall** is described below.
 
-### Microsoft's PTP client
+## Microsoft's PTP client
 
 Windows 11 and Windows Server 2022 include a PTP time provider, ptpprov.dll, registered in w32time as `PtpClient`. It uses hardware timestamps where available. Microsoft doesn't document its settings, so the setup program writes the values below, whose effect was established by experiment:
 
@@ -94,6 +112,29 @@ Things to know about it:
 - With "any master" on a machine that hears PTP on more than one adapter, it does not use the BMCA's choice and can pick the worse adapter. Set the grandmaster address in that case.
 - It holds UDP 319 and 320 exclusively, so the setup dialog can't hear PTP traffic while it runs.
 - Its diagnostics are in the event log under Applications and Services Logs > Microsoft > Windows > Time-Service-PTP-Provider > PTP-Operational, which is disabled by default.
+
+## Windows Time tuning
+
+Without tuning, w32time asks the provider for a measurement only every 17 minutes to 9 hours and corrects the clock in large steps, which throws away most of PTP's accuracy. The **Tune Windows Time for high accuracy** checkbox sets these values, from Microsoft's [Configuring systems for high accuracy](https://learn.microsoft.com/en-us/windows-server/networking/windows-time-service/configuring-systems-for-high-accuracy), plus `SpikeWatchPeriod`:
+
+| Value | High accuracy | Windows default (standalone) | Meaning |
+|---|---|---|---|
+| `Config\MinPollInterval` | 6 | 10 | Shortest interval between measurements, log2 s: 6 is 64 s. |
+| `Config\MaxPollInterval` | 6 | 15 | Longest interval between measurements, log2 s. |
+| `Config\UpdateInterval` | 100 | 360000 | Interval between clock corrections, in 10 ms units: 100 is 1 s. |
+| `Config\FrequencyCorrectRate` | 2 | 4 | How quickly the clock's frequency is corrected. |
+| `Config\UtilizeSslTimeData` | 0 | 1 | Secure Time Seeding, which can set a clock badly wrong; 0 turns it off. Requires reboot to take effect. |
+| `NtpClient\SpecialPollInterval` | 64 | 604800 | NTP client only: its polling interval, s. |
+| `Config\SpikeWatchPeriod` | 60 | 900 | Not in Microsoft's list. A jump of 5 s or more (a new grandmaster, the clock set by hand) is ignored for this many seconds before w32time accepts it; the default leaves the clock wrong for 15 minutes. |
+
+`Config` is `HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config`, and `NtpClient` is `...\W32Time\TimeProviders\NtpClient`. Nothing else is changed. The settings apply to w32time whichever time provider is selected.
+
+Unchecking the box, or uninstalling, puts back the values that were there before the setup program turned high accuracy on (a value that didn't exist is deleted again). The setup program keeps a copy of them in its configuration while high accuracy is on. If the values have been changed since by something else, the setup program takes it that they were changed deliberately: it deletes its copy, and leaves them alone.
+
+The checkbox is disabled:
+
+- **checked, "set outside PREL PTP"**: the high accuracy values are already in effect, set by something else. There is nothing to go back to, so the setup program leaves them alone, and uninstalling doesn't change them.
+- **unchecked, "set by Group Policy"**: Group Policy (`HKLM\SOFTWARE\Policies\Microsoft\W32Time`) sets some of these values, and overrides the registry. The setup program doesn't change the tuning.
 
 ## Hardware timestamps
 
@@ -138,7 +179,7 @@ Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Window
 
 ## Uninstalling
 
-Use **Uninstall** in the setup dialog, or Settings > Apps. It removes the provider, its configuration, the firewall rule (unless the Microsoft PTP client is selected, which needs it), the shortcut and the `C:\Program Files\PrelPtp` folder. It leaves the time source as it was, except when PREL PTP was the selected source: then it asks whether to enable the NTP client.
+Use **Uninstall** in the setup dialog, or Settings > Apps. It removes the provider, its configuration, the firewall rule (unless the Microsoft PTP client is selected, which needs it), the shortcut and the `C:\Program Files\PrelPtp` folder. It leaves the time source as it was, except when PREL PTP was the selected source: then it asks whether to enable the NTP client. If the setup program turned on the high accuracy settings, it puts back the earlier values (see [Windows Time tuning](#windows-time-tuning)).
 
 ## Registry settings
 
@@ -154,7 +195,7 @@ The provider's configuration is in `HKLM\SYSTEM\CurrentControlSet\Services\W32Ti
 | `TimestampMode` | DWORD | 0 or absent: hardware timestamps when available. 1: software timestamps only. Not shown in the dialog. |
 | `NoDelayRequest` | DWORD | 1: send no delay requests, so the path delay is not measured. An emergency override for special networks; logged as a warning at start-up. Not shown in the dialog. |
 
-`DllName`, `Enabled` and `InputProvider` are the standard w32time provider values.
+`DllName`, `Enabled` and `InputProvider` are the standard w32time provider values. The `PreviousTuning` subkey holds the setup program's copy of the w32time settings from before it turned on high accuracy (see [Windows Time tuning](#windows-time-tuning)); don't edit them.
 
 ## Building from source
 
@@ -189,11 +230,10 @@ To try a new build, run the built `PrelPtpSetup.exe`; it installs its own PrelPt
 | Folder | Contents |
 |---|---|
 | `PrelPtp` | The provider DLL: the w32time time-provider interface (`PrelPtp.cpp`) and the client with its sockets and threads (`PtpClient.{h,cpp}`; there is a design note at the top of the header). |
-| `PtpUtil` | Static library shared by all the projects: PTP messages and time conversion (`Ptp`), the BMCA (`Bmca`), message handling (`MessagePath`), the delay request/response exchange (`SyncRequest`), the measurement filter (`Filter`), timestamps (`Timestamp`), configuration and adapters (`Util`), time-provider selection (`TimeProviders`), the setup's PTP monitor (`PtpMonitor`) and validation (`Validation`). |
+| `PtpUtil` | Static library shared by all the projects: PTP messages and time conversion (`Ptp`), the BMCA (`Bmca`), message handling (`MessagePath`), the delay request/response exchange (`SyncRequest`), the measurement filter (`Filter`), timestamps (`Timestamp`), configuration and adapters (`Util`), time-provider selection (`TimeProviders`), w32time tuning (`W32TimeTuning`), the setup's PTP monitor (`PtpMonitor`) and validation (`Validation`). |
 | `PrelPtpSetup` | The setup program: the dialog, installation (`Install`) and the firewall rule (`Firewall`). `MakeDocPages.ps1` turns the README and release notes into the web pages (in `DocPage.html`) that its buttons show. |
 | `PtpTests` | Unit tests (Microsoft C++ Unit Test Framework). |
 | `tools` | Diagnostic tools: `ts-probe` and `ptp-driver`. |
-| `Configuration` | Optional w32time settings. |
 
 ### Tools
 

@@ -46,6 +46,9 @@
     <ClCompile Include="PtpTimeTests.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="W32TimeTuningTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="ValidationTests.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -8,6 +8,7 @@
 #include "..\PtpUtil\PtpMonitor.h"
 #include "..\PtpUtil\Validation.h"
 #include "..\PtpUtil\TimeProviders.h"
+#include "..\PtpUtil\W32TimeTuning.h"
 
 
 #include "Firewall.h"
@@ -96,6 +97,8 @@ struct SDlgContext {
   bool AdapterChosenByUser;       //stop choosing an adapter automatically
 
   bool Installed;   //a configuration exists
+
+  ETuningState Tuning;            //when the dialog opened (see "w32time tuning")
 
   bool Uninstall;   //uninstalling, from the Uninstall button or --uninstall (Apps)
 
@@ -340,6 +343,66 @@ void SetDefaultDri(HWND Dlg) {
 }
 
 /*
+w32time tuning (see W32TimeTuning.h)
+
+One checkbox: the High accuracy settings on or off. It is checked when they are in effect, and on a
+new installation. If something other than this program set them, it is checked and disabled: there
+is nothing to go back to. If Group Policy sets any of the values, it is unchecked and disabled, and
+OK leaves the tuning alone. Uninstalling restores what was there before this program set them.
+OK and uninstall plan from the registry as it is then, not as the dialog found it.
+*/
+static void InitialiseTuning(HWND Dlg) {
+  SDlgContext* context = GetContext(Dlg);
+  STuning current, saved;
+  LoadTuning(current);
+  bool have_saved = LoadSavedTuning(saved);
+  if (have_saved && !IsHighAccuracy(current)) {
+    //changed by something else since this program set them: the copy is out of date
+    STuningPlan plan;
+    PlanTuning(false, current, &saved, plan);
+    ApplyTuning(plan, current);
+    have_saved = false;
+  }
+  context->Tuning = TuningState(current, have_saved, TuningPolicySet());
+
+  bool checked = false;
+  const wchar_t* note = L"";
+  switch (context->Tuning) {
+  case ETuningState::NotTuned:             checked = !context->Installed; break;
+  case ETuningState::HighAccuracy:         checked = true; break;
+  case ETuningState::HighAccuracyExternal: checked = true; note = L"(set outside PREL PTP)"; break;
+  case ETuningState::Policy:               note = L"(set by Group Policy)"; break;
+  }
+  CheckDlgButton(Dlg, IDC_TUNING, checked ? BST_CHECKED : BST_UNCHECKED);
+  bool can_change = (context->Tuning == ETuningState::NotTuned) || (context->Tuning == ETuningState::HighAccuracy);
+  EnableWindow(GetDlgItem(Dlg, IDC_TUNING), can_change ? TRUE : FALSE);
+  SetDlgItemText(Dlg, IDC_TUNING_NOTE, note);
+}
+
+//HighAccuracy: turn the settings on; otherwise restore what was there before this program set them.
+//Failures are reported; nothing else depends on them.
+static void SaveTuning(HWND Dlg, bool HighAccuracy) {
+  STuning current, saved;
+  LoadTuning(current);
+  bool have_saved = LoadSavedTuning(saved);
+  STuningPlan plan;
+  PlanTuning(HighAccuracy, current, have_saved ? &saved : nullptr, plan);
+  if (plan.Empty())
+    return;
+  if (!ApplyTuning(plan, current)) {
+    ErrorBox(Dlg, HighAccuracy
+      ? L"The Windows Time high accuracy settings could not be saved in the registry."
+      : L"The Windows Time settings from before PREL PTP set high accuracy could not be restored.");
+    return;
+  }
+  if (plan.NeedsReboot)
+    MessageBox(Dlg, HighAccuracy
+      ? L"Secure Time Seeding (UtilizeSslTimeData) has been turned off. This takes effect when the computer is next restarted."
+      : L"Secure Time Seeding (UtilizeSslTimeData) has been set back as it was. This takes effect when the computer is next restarted.",
+      L"PREL PTP setup", MB_OK | MB_ICONINFORMATION);
+}
+
+/*
 Installation (see Install.h)
 
 The status line says what OK will install before it is pressed, so nothing happens unannounced.
@@ -474,6 +537,7 @@ void DoUninstall(HWND Dlg) {
      IDC_GRANDMASTER,
      IDC_GRANDMASTER_LABEL,
      IDC_BMCA_BUTTON,
+     IDC_TUNING,
      IDOK }, false);
   PostMessage(Dlg, WM_COMMAND, IDOK, 0);
 }
@@ -1109,6 +1173,7 @@ void InitialiseDialog(HWND Dlg) {
     SetDlgItemText(Dlg, IDC_MSPTP_NOTE, MsPtpAvailabilityText(context->MsPtpAvailability));
   }
   UpdateProviderControls(Dlg);
+  InitialiseTuning(Dlg);
 
   InitialiseAdapterList(Dlg);
 
@@ -1161,6 +1226,8 @@ void DlgSaveConfiguration(HWND Dlg) {
         L"After uninstalling, the clock will run freely.\n\nEnable the Windows NTP client?",
         L"PREL PTP setup", MB_YESNO | MB_ICONQUESTION) == IDYES;
 
+    //before the configuration goes: the copy of the earlier tuning is kept in it
+    SaveTuning(Dlg, false);
     DeleteConfiguration();
     if (!plan.KeepFirewallRule)
       RemoveFirewallRule();
@@ -1230,6 +1297,10 @@ void DlgSaveConfiguration(HWND Dlg) {
     ErrorBox(Dlg, L"The configuration could not be saved in the registry. Windows Time has not been restarted.");
     return;
   }
+
+  //after SaveTimeProviders: the copy of the earlier tuning goes in the PrelPtp key, which it creates
+  if (context->Tuning != ETuningState::Policy)
+    SaveTuning(Dlg, IsDlgButtonChecked(Dlg, IDC_TUNING) == BST_CHECKED);
 
   if (!RestartW32Time(Dlg))
     W32TimeRestartError(Dlg);

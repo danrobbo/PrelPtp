@@ -40,6 +40,8 @@
 #define IDC_ANNOUNCE_UNITS              1030
 #define IDC_MSPTP_NOTE                  1031
 #define IDC_README                      1032
+#define IDC_TUNING                      1033
+#define IDC_TUNING_NOTE                 1034
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -49,7 +51,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        136
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1033
+#define _APS_NEXT_CONTROL_VALUE         1035
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
